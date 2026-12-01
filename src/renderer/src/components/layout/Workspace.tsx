@@ -3,6 +3,7 @@ import { cx } from '@renderer/lib/cx'
 import { extensionOf, formatBytes, formatPercent, formatZoom } from '@renderer/lib/format'
 import { editorStore, useEditorSelector } from '@renderer/state/editorStore'
 import { Icon } from '../Icon'
+import { BackgroundPanel } from '../editor/BackgroundPanel'
 import { CanvasStage } from '../canvas/CanvasStage'
 import { SourceThumb } from '../editor/SourceThumb'
 import { IconButton } from '../ui/Button'
@@ -46,6 +47,9 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
   const status = useEditorSelector((state) => state.status)
   const loadingLabel = useEditorSelector((state) => state.loadingLabel)
   const sprites = useEditorSelector((state) => state.sprites)
+  const background = useEditorSelector((state) => state.background)
+  const backgroundStats = useEditorSelector((state) => state.backgroundStats)
+  const mattePending = useEditorSelector((state) => state.mattePending)
 
   const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT)
   const [rightWidth, setRightWidth] = useState(DEFAULT_RIGHT)
@@ -96,42 +100,27 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
                   {colors >= 4096 ? '4096+' : `~${colors}`}
                 </InfoRow>
                 <InfoRow label="Transparency" mono>
-                  {formatPercent(sheet.analysis.transparentRatio)}
+                  {formatPercent(backgroundStats?.removedRatio ?? sheet.analysis.transparentRatio)}
                 </InfoRow>
                 <InfoRow label="Background">
-                  {sheet.analysis.alphaMode ? (
+                  {background.mode === 'alpha' ? (
                     <span className="info-text">Transparent</span>
                   ) : (
                     <span className="info-color">
-                      <span
-                        className="color-swatch"
-                        style={{ background: sheet.analysis.color }}
-                      />
-                      <span className="is-mono">{sheet.analysis.color.toUpperCase()}</span>
+                      <span className="color-swatch" style={{ background: background.color }} />
+                      <span className="is-mono">{background.color.toUpperCase()}</span>
                     </span>
                   )}
                 </InfoRow>
                 <InfoRow label="Edge style">
-                  {sheet.analysis.suggestedEdge === 'hard' ? 'Hard / pixel' : 'Soft / HD'}
+                  {(backgroundStats?.edge ?? sheet.analysis.suggestedEdge) === 'hard'
+                    ? 'Hard / pixel'
+                    : 'Soft / HD'}
                 </InfoRow>
               </dl>
             </PanelSection>
 
-            <PanelSection title="Background" icon="wand">
-              <div className="panel-callout">
-                <span className="panel-callout-icon">
-                  <Icon name="wand" size={15} />
-                </span>
-                <div className="panel-callout-copy">
-                  <strong>
-                    {sheet.analysis.alphaMode
-                      ? 'Alpha channel detected'
-                      : `Flat background ${sheet.analysis.color.toUpperCase()}`}
-                  </strong>
-                  <p>Cleanup controls and live transparency preview will appear here.</p>
-                </div>
-              </div>
-            </PanelSection>
+            <BackgroundPanel />
 
             <PanelSection title="Slicing" icon="scan">
               <div className="panel-callout">
@@ -170,6 +159,16 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
                 active={tool === 'pan'}
                 onClick={() => editorStore.setTool('pan')}
               />
+              <IconButton
+                icon="pipette"
+                label={background.mode === 'alpha' ? 'Pick key color (Alpha mode)' : 'Pick key color'}
+                size="sm"
+                active={tool === 'eyedropper'}
+                disabled={background.mode === 'alpha'}
+                onClick={() =>
+                  editorStore.setTool(tool === 'eyedropper' ? 'select' : 'eyedropper')
+                }
+              />
             </div>
             <span className="toolbar-divider" />
             <div className="tool-group">
@@ -203,10 +202,28 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
             </div>
             <span className="toolbar-spacer" />
             <div className="canvas-toolbar-note">
-              <Icon name={sheet.analysis.alphaMode ? 'circle-check' : 'wand'} size={13} />
-              {sheet.analysis.alphaMode
-                ? 'Transparent background detected'
-                : `Detected background ${sheet.analysis.color.toUpperCase()}`}
+              {mattePending ? (
+                <>
+                  <span className="spinner spinner--tiny" />
+                  Updating preview…
+                </>
+              ) : tool === 'eyedropper' ? (
+                <>
+                  <Icon name="pipette" size={13} />
+                  Click a pixel to pick the key color
+                </>
+              ) : background.mode === 'alpha' ? (
+                <>
+                  <Icon name="circle-check" size={13} />
+                  Alpha preserved
+                </>
+              ) : (
+                <>
+                  <Icon name="wand" size={13} />
+                  Background removed ·{' '}
+                  {formatPercent(backgroundStats?.removedRatio ?? 0)}
+                </>
+              )}
             </div>
           </div>
 

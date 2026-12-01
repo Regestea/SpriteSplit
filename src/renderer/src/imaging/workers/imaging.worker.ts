@@ -1,16 +1,36 @@
-import { analyzeSource } from '../core/analysis'
+import type { BackgroundSettings } from '@shared/types'
+import { analyzeSource, type SourceAnalysis } from '../core/analysis'
+import { createDefaultBackground, removeBackground } from '../core/background'
+import { rgbToHex } from '../core/color'
 import { createPreviewBitmap } from '../core/preview'
-import type { LoadResult, WorkerRequest, WorkerResponse } from '../types'
+import type {
+  LoadResult,
+  ProcessResult,
+  WorkerRequest,
+  WorkerResponse
+} from '../types'
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null
   postMessage: (message: WorkerResponse, transfer?: Transferable[]) => void
 }
 
+interface SourceBuffer {
+  id: number
+  width: number
+  height: number
+  data: Uint8ClampedArray
+  analysis: SourceAnalysis
+}
+
 const scope = self as unknown as WorkerScope
 
 const MAX_DIMENSION = 16384
 const MAX_PIXELS = 100_000_000
+
+let source: SourceBuffer | null = null
+let nextSourceId = 0
+let queue: Promise<void> = Promise.resolve()
 
 function respond(message: WorkerResponse, transfer: Transferable[] = []): void {
   scope.postMessage(message, transfer)
@@ -19,6 +39,17 @@ function respond(message: WorkerResponse, transfer: Transferable[] = []): void {
 function toMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
+}
+
+function requireSource(sourceId: number): SourceBuffer {
+  if (!source || source.id !== sourceId) {
+    throw new Error('The sprite sheet is no longer available. Import it again.')
+  }
+  return source
+}
+
+function enqueue(task: () => Promise<void>): void {
+  queue = queue.then(task, task).catch(() => undefined)
 }
 
 async function handleLoad(jobId: number, bytes: ArrayBuffer): Promise<void> {
@@ -38,15 +69,40 @@ async function handleLoad(jobId: number, bytes: ArrayBuffer): Promise<void> {
 
     context.drawImage(bitmap, 0, 0)
     const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height)
-
     const analysis = analyzeSource(imageData.data, imageData.width, imageData.height)
-    const preview = await createPreviewBitmap(imageData)
+    const background = createDefaultBackground(analysis)
+    const matte = removeBackground(
+      imageData.data,
+      imageData.width,
+      imageData.height,
+      background,
+      analysis
+    )
+    const preview = await createPreviewBitmap(
+      new ImageData(
+        matte.data as Uint8ClampedArray<ArrayBuffer>,
+        imageData.width,
+        imageData.height
+      )
+    )
+
+    const sourceId = (nextSourceId += 1)
+    source = {
+      id: sourceId,
+      width: imageData.width,
+      height: imageData.height,
+      data: imageData.data,
+      analysis
+    }
 
     const result: LoadResult = {
-      width: bitmap.width,
-      height: bitmap.height,
+      sourceId,
+      width: imageData.width,
+      height: imageData.height,
       preview,
-      analysis
+      analysis,
+      background,
+      stats: matte.stats
     }
 
     respond({ type: 'result', jobId, result }, [preview])
@@ -55,12 +111,65 @@ async function handleLoad(jobId: number, bytes: ArrayBuffer): Promise<void> {
   }
 }
 
+async function handleProcess(
+  jobId: number,
+  sourceId: number,
+  settings: BackgroundSettings
+): Promise<void> {
+  const current = requireSource(sourceId)
+  const matte = removeBackground(
+    current.data,
+    current.width,
+    current.height,
+    settings,
+    current.analysis
+  )
+  const preview = await createPreviewBitmap(
+    new ImageData(matte.data as Uint8ClampedArray<ArrayBuffer>, current.width, current.height)
+  )
+
+  const result: ProcessResult = {
+    sourceId,
+    preview,
+    stats: matte.stats
+  }
+
+  respond({ type: 'result', jobId, result }, [preview])
+}
+
+function handleSample(jobId: number, sourceId: number, x: number, y: number): void {
+  const current = requireSource(sourceId)
+  const px = Math.round(x)
+  const py = Math.round(y)
+
+  if (px < 0 || py < 0 || px >= current.width || py >= current.height) {
+    throw new Error('The picked point is outside the sprite sheet.')
+  }
+
+  const offset = (py * current.width + px) * 4
+  respond({
+    type: 'result',
+    jobId,
+    result: {
+      color: rgbToHex(current.data[offset], current.data[offset + 1], current.data[offset + 2])
+    }
+  })
+}
+
 scope.onmessage = (event: MessageEvent<WorkerRequest>): void => {
   const message = event.data
 
-  if (message.type === 'load') {
-    void handleLoad(message.jobId, message.bytes).catch((error: unknown) => {
+  enqueue(async () => {
+    try {
+      if (message.type === 'load') {
+        await handleLoad(message.jobId, message.bytes)
+      } else if (message.type === 'process') {
+        await handleProcess(message.jobId, message.sourceId, message.settings)
+      } else {
+        handleSample(message.jobId, message.sourceId, message.x, message.y)
+      }
+    } catch (error) {
       respond({ type: 'error', jobId: message.jobId, message: toMessage(error) })
-    })
-  }
+    }
+  })
 }

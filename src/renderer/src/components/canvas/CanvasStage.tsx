@@ -10,9 +10,11 @@ import {
   editorStore,
   useEditorSelector,
   type LoadedSheet,
+  type PixelPoint,
   type ViewState,
   type ViewportSize
 } from '@renderer/state/editorStore'
+import { pickBackgroundColor } from '@renderer/state/background'
 import { IconButton } from '../ui/Button'
 
 const ZOOM_STEP = 1.4
@@ -79,6 +81,18 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (!element) return false
   if (element.isContentEditable) return true
   return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
+
+function sourcePointAt(event: ReactPointerEvent<HTMLCanvasElement>): PixelPoint | null {
+  const state = editorStore.getState()
+  if (!state.sheet) return null
+
+  const rect = event.currentTarget.getBoundingClientRect()
+  const x = Math.floor((event.clientX - rect.left - state.view.x) / state.view.zoom)
+  const y = Math.floor((event.clientY - rect.top - state.view.y) / state.view.zoom)
+
+  if (x < 0 || y < 0 || x >= state.sheet.width || y >= state.sheet.height) return null
+  return { x, y }
 }
 
 export function CanvasStage() {
@@ -183,25 +197,26 @@ export function CanvasStage() {
   }, [])
 
   const updateCursor = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    const state = editorStore.getState()
-    if (!state.sheet) return
-
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = Math.floor((event.clientX - rect.left - state.view.x) / state.view.zoom)
-    const y = Math.floor((event.clientY - rect.top - state.view.y) / state.view.zoom)
-
-    if (x >= 0 && y >= 0 && x < state.sheet.width && y < state.sheet.height) {
-      editorStore.setCursor({ x, y })
-    } else {
-      editorStore.setCursor(null)
-    }
+    editorStore.setCursor(sourcePointAt(event))
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     if (event.button !== 0 && event.button !== 1) return
 
-    const wantPan = event.button === 1 || spaceHeld || editorStore.getState().tool === 'pan'
-    if (!wantPan) return
+    const state = editorStore.getState()
+    const wantPan = event.button === 1 || spaceHeld || state.tool === 'pan'
+
+    if (!wantPan) {
+      if (event.button === 0 && state.tool === 'eyedropper') {
+        const point = sourcePointAt(event)
+        if (point) {
+          event.preventDefault()
+          event.currentTarget.focus({ preventScroll: true })
+          void pickBackgroundColor(point.x, point.y)
+        }
+      }
+      return
+    }
 
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
@@ -241,7 +256,7 @@ export function CanvasStage() {
         tabIndex={0}
         className={cx(
           'canvas-surface',
-          panMode ? 'is-pan' : 'is-select',
+          panMode ? 'is-pan' : tool === 'eyedropper' ? 'is-pick' : 'is-select',
           panning && 'is-grabbing'
         )}
         aria-label="Sprite sheet canvas"

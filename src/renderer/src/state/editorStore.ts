@@ -2,11 +2,13 @@ import { useSyncExternalStore } from 'react'
 import { DEFAULT_BACKGROUND, DEFAULT_DETECTION } from '@shared/defaults'
 import type { BackgroundSettings, DetectionSettings, SpriteRecord } from '@shared/types'
 import type { SourceAnalysis } from '../imaging/core/analysis'
+import type { BackgroundStats } from '../imaging/core/background'
 
-export type EditorTool = 'select' | 'pan'
+export type EditorTool = 'select' | 'pan' | 'eyedropper'
 export type EditorStatus = 'idle' | 'loading' | 'ready'
 
 export interface LoadedSheet {
+  sourceId: number
   path: string | null
   name: string
   width: number
@@ -39,6 +41,9 @@ export interface EditorState {
   error: string | null
   sheet: LoadedSheet | null
   background: BackgroundSettings
+  backgroundStats: BackgroundStats | null
+  mattePending: boolean
+  matteError: string | null
   detection: DetectionSettings
   sprites: SpriteRecord[]
   view: ViewState
@@ -85,6 +90,9 @@ function createInitialState(): EditorState {
     error: null,
     sheet: null,
     background: DEFAULT_BACKGROUND,
+    backgroundStats: null,
+    mattePending: false,
+    matteError: null,
     detection: DEFAULT_DETECTION,
     sprites: [],
     view: { zoom: 1, x: 0, y: 0, fitted: false },
@@ -111,15 +119,14 @@ class EditorStore {
     this.commit({ status: 'loading', loadingLabel: label, error: null })
   }
 
-  completeLoad(sheet: LoadedSheet): void {
+  completeLoad(
+    sheet: LoadedSheet,
+    background: BackgroundSettings,
+    stats: BackgroundStats
+  ): void {
     if (this.state.sheet) this.state.sheet.preview.close()
 
     const view = computeFit(sheet, this.state.viewport)
-    const background: BackgroundSettings = {
-      ...DEFAULT_BACKGROUND,
-      mode: sheet.analysis.alphaMode ? 'alpha' : 'auto',
-      color: sheet.analysis.color
-    }
 
     this.commit({
       status: 'ready',
@@ -127,10 +134,14 @@ class EditorStore {
       error: null,
       sheet,
       background,
+      backgroundStats: stats,
+      mattePending: false,
+      matteError: null,
       detection: DEFAULT_DETECTION,
       sprites: [],
       view,
-      cursor: null
+      cursor: null,
+      tool: 'select'
     })
   }
 
@@ -140,6 +151,38 @@ class EditorStore {
       loadingLabel: null,
       error: message
     })
+  }
+
+  setBackground(patch: Partial<BackgroundSettings>): void {
+    this.commit({
+      background: { ...this.state.background, ...patch },
+      matteError: null
+    })
+  }
+
+  applyMatte(preview: ImageBitmap, stats: BackgroundStats): void {
+    const sheet = this.state.sheet
+    if (!sheet) {
+      preview.close()
+      return
+    }
+
+    sheet.preview.close()
+    this.commit({
+      sheet: { ...sheet, preview },
+      backgroundStats: stats,
+      mattePending: false,
+      matteError: null
+    })
+  }
+
+  setMattePending(pending: boolean): void {
+    if (this.state.mattePending === pending) return
+    this.commit({ mattePending: pending })
+  }
+
+  failMatte(message: string): void {
+    this.commit({ mattePending: false, matteError: message })
   }
 
   setViewport(width: number, height: number): void {

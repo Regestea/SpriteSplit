@@ -1,4 +1,5 @@
-import type { LoadResult, WorkerRequest, WorkerResponse } from './types'
+import type { BackgroundSettings } from '@shared/types'
+import type { LoadResult, ProcessResult, SampleResult, WorkerRequest, WorkerResponse } from './types'
 import ImagingWorker from './workers/imaging.worker?worker'
 
 interface PendingRequest {
@@ -36,6 +37,26 @@ export class ImagingClient {
 
   load(bytes: ArrayBuffer): Promise<LoadResult> {
     return this.request<LoadResult>({ type: 'load', jobId: ++this.jobId, bytes }, [bytes])
+  }
+
+  process(sourceId: number, settings: BackgroundSettings): Promise<ProcessResult> {
+    return this.request<ProcessResult>({
+      type: 'process',
+      jobId: ++this.jobId,
+      sourceId,
+      settings
+    })
+  }
+
+  async sampleColor(sourceId: number, x: number, y: number): Promise<string> {
+    const result = await this.request<SampleResult>({
+      type: 'sample',
+      jobId: ++this.jobId,
+      sourceId,
+      x,
+      y
+    })
+    return result.color
   }
 
   dispose(): void {

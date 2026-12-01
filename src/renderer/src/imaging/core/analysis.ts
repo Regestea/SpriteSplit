@@ -4,6 +4,7 @@ import { colorDistanceSq, rgbToHex } from './color'
 export interface SourceAnalysis extends BackgroundAnalysis {
   uniqueColors: number
   partialAlphaRatio: number
+  borderTransparentRatio: number
 }
 
 function median(values: number[]): number {
@@ -76,9 +77,27 @@ export function analyzeSource(
   const pixels = width * height
   let transparent = 0
   let partial = 0
+  let borderTransparent = 0
+  let borderSamples = 0
 
   const sampled = new Set<number>()
   const step = Math.max(1, Math.floor(pixels / 24000))
+
+  const sampleBorder = (x: number, y: number): void => {
+    const alpha = data[(y * width + x) * 4 + 3]
+    borderSamples += 1
+    if (alpha < 32) borderTransparent += 1
+  }
+
+  for (let x = 0; x < width; x += 1) {
+    sampleBorder(x, 0)
+    if (height > 1) sampleBorder(x, height - 1)
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    sampleBorder(0, y)
+    if (width > 1) sampleBorder(width - 1, y)
+  }
 
   for (let pixel = 0; pixel < pixels; pixel += 1) {
     const offset = pixel * 4
@@ -95,13 +114,11 @@ export function analyzeSource(
   const uniqueColors = sampled.size
   const transparentRatio = transparent / pixels
   const partialAlphaRatio = partial / pixels
+  const borderTransparentRatio = borderSamples > 0 ? borderTransparent / borderSamples : 0
 
-  let suggestedEdge: ResolvedEdgeStyle = 'soft'
-  if (uniqueColors <= 384 || partialAlphaRatio < 0.0015) {
-    suggestedEdge = 'hard'
-  }
-
-  const alphaMode = transparentRatio > 0.004
+  const alphaMode = borderTransparentRatio > 0.3 || transparentRatio > 0.4
+  const suggestedEdge: ResolvedEdgeStyle =
+    uniqueColors <= 320 && !(alphaMode && partialAlphaRatio > 0.002) ? 'hard' : 'soft'
 
   return {
     alphaMode,
@@ -109,6 +126,7 @@ export function analyzeSource(
     suggestedEdge,
     transparentRatio,
     uniqueColors,
-    partialAlphaRatio
+    partialAlphaRatio,
+    borderTransparentRatio
   }
 }

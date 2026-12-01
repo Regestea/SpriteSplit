@@ -1,3 +1,4 @@
+import { cancelBackgroundWork } from './background'
 import { getImagingClient } from '../imaging/workerClient'
 import { editorStore } from './editorStore'
 
@@ -15,6 +16,7 @@ export type LoadOutcome =
 let requestToken = 0
 
 export async function loadSheet(input: SheetInput): Promise<LoadOutcome> {
+  cancelBackgroundWork()
   const token = ++requestToken
   const sizeBytes = input.bytes.byteLength
   editorStore.beginLoad(`Decoding ${input.name}…`)
@@ -27,15 +29,20 @@ export async function loadSheet(input: SheetInput): Promise<LoadOutcome> {
       return { status: 'superseded' }
     }
 
-    editorStore.completeLoad({
-      path: input.path,
-      name: input.name,
-      width: result.width,
-      height: result.height,
-      sizeBytes,
-      preview: result.preview,
-      analysis: result.analysis
-    })
+    editorStore.completeLoad(
+      {
+        sourceId: result.sourceId,
+        path: input.path,
+        name: input.name,
+        width: result.width,
+        height: result.height,
+        sizeBytes,
+        preview: result.preview,
+        analysis: result.analysis
+      },
+      result.background,
+      result.stats
+    )
 
     return { status: 'loaded' }
   } catch (error) {
