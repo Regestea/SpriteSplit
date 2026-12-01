@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+
+  --bg-0: #0b0d10;
+  --bg-1: #0f1217;
+  --bg-2: #141820;
+  --bg-3: #1a202a;
+  --bg-4: #202734;
+  --bg-hover: #1c2330;
+  --bg-active: #232c3b;
+
+  --surface: rgba(20, 24, 32, 0.92);
+  --surface-raised: #171c25;
+
+  --border: #232b37;
+  --border-soft: #1b222c;
+  --border-strong: #303b4b;
+
+  --text: #e9eef6;
+  --text-2: #a6b2c2;
+  --text-3: #6f7c8d;
+  --text-4: #4d5867;
+
+  --accent: #2dd4a3;
+  --accent-strong: #21b98c;
+  --accent-dim: #16866a;
+  --accent-soft: rgba(45, 212, 163, 0.12);
+  --accent-softer: rgba(45, 212, 163, 0.06);
+  --accent-ink: #04120d;
+
+  --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.12);
+  --warning: #f0b65a;
+  --warning-soft: rgba(240, 182, 90, 0.12);
+  --info: #6cb8ff;
+  --info-soft: rgba(108, 184, 255, 0.12);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.55);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --font-ui:
+    'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont,
+    sans-serif;
+  --font-mono: 'Cascadia Code', 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+
+  --titlebar-height: 42px;
+  --statusbar-height: 28px;
+  --panel-left-width: 292px;
+  --panel-right-width: 286px;
+
+  --checker-a: #171b22;
+  --checker-b: #10141a;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
