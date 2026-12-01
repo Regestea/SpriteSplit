@@ -4,6 +4,7 @@ release/
 dist/
 coverage/
 .vite/
+.cache/
 *.tsbuildinfo
 *.log
 npm-debug.log*
