@@ -1,5 +1,12 @@
-import type { BackgroundSettings } from '@shared/types'
-import type { LoadResult, ProcessResult, SampleResult, WorkerRequest, WorkerResponse } from './types'
+import type { AutoSliceSettings, BackgroundSettings } from '@shared/types'
+import type {
+  DetectResult,
+  LoadResult,
+  ProcessResult,
+  SampleResult,
+  WorkerRequest,
+  WorkerResponse
+} from './types'
 import ImagingWorker from './workers/imaging.worker?worker'
 
 interface PendingRequest {
@@ -57,6 +64,20 @@ export class ImagingClient {
       y
     })
     return result.color
+  }
+
+  detect(
+    sourceId: number,
+    background: BackgroundSettings,
+    auto: AutoSliceSettings
+  ): Promise<DetectResult> {
+    return this.request<DetectResult>({
+      type: 'detect',
+      jobId: ++this.jobId,
+      sourceId,
+      background,
+      auto
+    })
   }
 
   dispose(): void {

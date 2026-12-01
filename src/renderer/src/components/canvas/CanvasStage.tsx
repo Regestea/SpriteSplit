@@ -4,6 +4,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react'
+import type { SpriteRecord } from '@shared/types'
 import { cx } from '@renderer/lib/cx'
 import { formatZoom } from '@renderer/lib/format'
 import {
@@ -18,12 +19,43 @@ import { pickBackgroundColor } from '@renderer/state/background'
 import { IconButton } from '../ui/Button'
 
 const ZOOM_STEP = 1.4
+const ACCENT = '45, 212, 163'
+
+function drawBadge(
+  context: CanvasRenderingContext2D,
+  label: string,
+  x: number,
+  y: number,
+  selected: boolean
+): void {
+  context.font = '600 9px "Cascadia Mono", "SFMono-Regular", monospace'
+  context.textBaseline = 'middle'
+
+  const width = Math.ceil(context.measureText(label).width) + 8
+  const height = 14
+  const left = Math.round(x)
+  const top = Math.round(y)
+
+  context.beginPath()
+  context.roundRect(left, top, width, height, 3)
+  context.fillStyle = selected ? `rgba(${ACCENT}, 0.92)` : 'rgba(9, 11, 15, 0.74)'
+  context.fill()
+  context.strokeStyle = selected ? 'rgba(9, 11, 15, 0.35)' : `rgba(${ACCENT}, 0.35)`
+  context.lineWidth = 1
+  context.stroke()
+
+  context.fillStyle = selected ? '#04120d' : 'rgba(233, 238, 246, 0.9)'
+  context.fillText(label, left + 4, top + height / 2 + 0.5)
+}
 
 function drawScene(
   canvas: HTMLCanvasElement,
   sheet: LoadedSheet | null,
   view: ViewState,
-  viewport: ViewportSize
+  viewport: ViewportSize,
+  sprites: SpriteRecord[],
+  selectedIndex: number | null,
+  hoveredIndex: number | null
 ): void {
   const dpr = window.devicePixelRatio || 1
   const backingWidth = Math.max(1, Math.round(viewport.width * dpr))
@@ -74,6 +106,68 @@ function drawScene(
   }
 
   context.restore()
+
+  const bounds = {
+    left: 0,
+    top: 0,
+    right: viewport.width,
+    bottom: viewport.height
+  }
+
+  context.save()
+  context.setLineDash([])
+
+  for (let index = 0; index < sprites.length; index += 1) {
+    const sprite = sprites[index]
+    const x = view.x + sprite.x * view.zoom
+    const y = view.y + sprite.y * view.zoom
+    const width = sprite.w * view.zoom
+    const height = sprite.h * view.zoom
+
+    if (
+      x + width < bounds.left ||
+      y + height < bounds.top ||
+      x > bounds.right ||
+      y > bounds.bottom
+    ) {
+      continue
+    }
+
+    const selected = index === selectedIndex
+    const hovered = index === hoveredIndex
+    const excluded = sprite.excluded
+
+    if (excluded) {
+      context.setLineDash([4, 3])
+      context.strokeStyle = 'rgba(111, 124, 141, 0.6)'
+      context.lineWidth = 1
+    } else if (selected) {
+      context.strokeStyle = `rgba(${ACCENT}, 0.98)`
+      context.lineWidth = 1.6
+      context.setLineDash([])
+    } else if (hovered) {
+      context.strokeStyle = `rgba(${ACCENT}, 0.7)`
+      context.lineWidth = 1.2
+      context.setLineDash([])
+    } else {
+      context.strokeStyle = `rgba(${ACCENT}, 0.3)`
+      context.lineWidth = 1
+      context.setLineDash([])
+    }
+
+    context.strokeRect(
+      Math.round(x) + 0.5,
+      Math.round(y) + 0.5,
+      Math.max(0, Math.round(width) - 1),
+      Math.max(0, Math.round(height) - 1)
+    )
+
+    if ((selected || hovered || (width >= 26 && height >= 20)) && !excluded) {
+      drawBadge(context, String(index + 1), x + 3, y + 3, selected)
+    }
+  }
+
+  context.restore()
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -95,11 +189,31 @@ function sourcePointAt(event: ReactPointerEvent<HTMLCanvasElement>): PixelPoint 
   return { x, y }
 }
 
+function spriteIndexAt(point: PixelPoint): number | null {
+  const { sprites } = editorStore.getState()
+
+  for (let index = sprites.length - 1; index >= 0; index -= 1) {
+    const sprite = sprites[index]
+    if (
+      point.x >= sprite.x &&
+      point.y >= sprite.y &&
+      point.x < sprite.x + sprite.w &&
+      point.y < sprite.y + sprite.h
+    ) {
+      return index
+    }
+  }
+
+  return null
+}
+
 export function CanvasStage() {
   const sheet = useEditorSelector((state) => state.sheet)
   const view = useEditorSelector((state) => state.view)
   const viewport = useEditorSelector((state) => state.viewport)
   const tool = useEditorSelector((state) => state.tool)
+  const sprites = useEditorSelector((state) => state.sprites)
+  const selectedIndex = useEditorSelector((state) => state.selectedIndex)
   const loading = useEditorSelector((state) => state.status === 'loading')
   const loadingLabel = useEditorSelector((state) => state.loadingLabel)
 
@@ -110,6 +224,9 @@ export function CanvasStage() {
 
   const [panning, setPanning] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
+
+  const activeHover = tool === 'select' ? hoveredIndex : null
 
   useEffect(() => {
     const container = containerRef.current
@@ -133,8 +250,8 @@ export function CanvasStage() {
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (canvas) drawScene(canvas, sheet, view, viewport)
-  }, [sheet, view, viewport])
+    if (canvas) drawScene(canvas, sheet, view, viewport, sprites, selectedIndex, activeHover)
+  }, [sheet, view, viewport, sprites, selectedIndex, activeHover])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -197,7 +314,12 @@ export function CanvasStage() {
   }, [])
 
   const updateCursor = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    editorStore.setCursor(sourcePointAt(event))
+    const state = editorStore.getState()
+    const point = sourcePointAt(event)
+    editorStore.setCursor(point)
+
+    const next = state.tool === 'select' && point ? spriteIndexAt(point) : null
+    setHoveredIndex((current) => (current === next ? current : next))
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
@@ -214,6 +336,9 @@ export function CanvasStage() {
           event.currentTarget.focus({ preventScroll: true })
           void pickBackgroundColor(point.x, point.y)
         }
+      } else if (event.button === 0 && state.tool === 'select') {
+        const point = sourcePointAt(event)
+        editorStore.selectSprite(point ? spriteIndexAt(point) : null)
       }
       return
     }
@@ -256,7 +381,11 @@ export function CanvasStage() {
         tabIndex={0}
         className={cx(
           'canvas-surface',
-          panMode ? 'is-pan' : tool === 'eyedropper' ? 'is-pick' : 'is-select',
+          panMode
+            ? 'is-pan'
+            : tool === 'eyedropper'
+              ? 'is-pick'
+              : cx('is-select', activeHover !== null && 'is-over'),
           panning && 'is-grabbing'
         )}
         aria-label="Sprite sheet canvas"
@@ -270,6 +399,7 @@ export function CanvasStage() {
         onPointerLeave={() => {
           hoveredRef.current = false
           editorStore.setCursor(null)
+          setHoveredIndex(null)
         }}
         onDoubleClick={() => editorStore.actualSize()}
         onContextMenu={(event) => event.preventDefault()}

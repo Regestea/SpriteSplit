@@ -1,8 +1,15 @@
 import { useSyncExternalStore } from 'react'
 import { DEFAULT_BACKGROUND, DEFAULT_DETECTION } from '@shared/defaults'
-import type { BackgroundSettings, DetectionSettings, SpriteRecord } from '@shared/types'
+import type {
+  AutoSliceSettings,
+  BackgroundSettings,
+  DetectionSettings,
+  Rect,
+  SpriteRecord
+} from '@shared/types'
 import type { SourceAnalysis } from '../imaging/core/analysis'
 import type { BackgroundStats } from '../imaging/core/background'
+import type { DetectionStats } from '../imaging/core/detection'
 
 export type EditorTool = 'select' | 'pan' | 'eyedropper'
 export type EditorStatus = 'idle' | 'loading' | 'ready'
@@ -45,7 +52,12 @@ export interface EditorState {
   mattePending: boolean
   matteError: string | null
   detection: DetectionSettings
+  detectionStats: DetectionStats | null
+  detecting: boolean
+  detectionError: string | null
   sprites: SpriteRecord[]
+  excludedKeys: string[]
+  selectedIndex: number | null
   view: ViewState
   viewport: ViewportSize
   cursor: PixelPoint | null
@@ -94,7 +106,12 @@ function createInitialState(): EditorState {
     mattePending: false,
     matteError: null,
     detection: DEFAULT_DETECTION,
+    detectionStats: null,
+    detecting: false,
+    detectionError: null,
     sprites: [],
+    excludedKeys: [],
+    selectedIndex: null,
     view: { zoom: 1, x: 0, y: 0, fitted: false },
     viewport: { width: 0, height: 0 },
     cursor: null,
@@ -138,7 +155,12 @@ class EditorStore {
       mattePending: false,
       matteError: null,
       detection: DEFAULT_DETECTION,
+      detectionStats: null,
+      detecting: false,
+      detectionError: null,
       sprites: [],
+      excludedKeys: [],
+      selectedIndex: null,
       view,
       cursor: null,
       tool: 'select'
@@ -183,6 +205,72 @@ class EditorStore {
 
   failMatte(message: string): void {
     this.commit({ mattePending: false, matteError: message })
+  }
+
+  setAutoSettings(patch: Partial<AutoSliceSettings>): void {
+    this.commit({
+      detection: {
+        ...this.state.detection,
+        auto: { ...this.state.detection.auto, ...patch }
+      },
+      detectionError: null
+    })
+  }
+
+  applyDetection(boxes: Rect[], stats: DetectionStats): void {
+    const excluded = new Set(this.state.excludedKeys)
+
+    const sprites: SpriteRecord[] = boxes.map((box) => ({
+      ...box,
+      excluded: excluded.has(`${box.x}:${box.y}:${box.w}:${box.h}`)
+    }))
+
+    const selectedIndex =
+      this.state.selectedIndex !== null && this.state.selectedIndex < sprites.length
+        ? this.state.selectedIndex
+        : null
+
+    this.commit({
+      sprites,
+      detectionStats: stats,
+      detecting: false,
+      detectionError: null,
+      selectedIndex
+    })
+  }
+
+  setDetecting(detecting: boolean): void {
+    if (this.state.detecting === detecting) return
+    this.commit({ detecting })
+  }
+
+  failDetection(message: string): void {
+    this.commit({ detecting: false, detectionError: message })
+  }
+
+  selectSprite(index: number | null): void {
+    const next =
+      index !== null && index >= 0 && index < this.state.sprites.length ? index : null
+    if (this.state.selectedIndex === next) return
+    this.commit({ selectedIndex: next })
+  }
+
+  toggleSpriteExcluded(index: number): void {
+    const sprite = this.state.sprites[index]
+    if (!sprite) return
+
+    const key = `${sprite.x}:${sprite.y}:${sprite.w}:${sprite.h}`
+    const excludedKeys = new Set(this.state.excludedKeys)
+
+    if (sprite.excluded) excludedKeys.delete(key)
+    else excludedKeys.add(key)
+
+    this.commit({
+      sprites: this.state.sprites.map((entry, entryIndex) =>
+        entryIndex === index ? { ...entry, excluded: !entry.excluded } : entry
+      ),
+      excludedKeys: [...excludedKeys]
+    })
   }
 
   setViewport(width: number, height: number): void {

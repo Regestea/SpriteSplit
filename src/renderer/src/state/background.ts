@@ -1,6 +1,7 @@
 import type { BackgroundSettings } from '@shared/types'
 import { createDefaultBackground } from '../imaging/core/background'
 import { getImagingClient } from '../imaging/workerClient'
+import { scheduleDetection } from './detection'
 import { editorStore } from './editorStore'
 
 const DEBOUNCE_MS = 90
@@ -87,6 +88,7 @@ async function runLatest(ticket: number): Promise<void> {
     }
 
     editorStore.applyMatte(result.preview, result.stats)
+    scheduleDetection()
   } catch (error) {
     if (editorStore.getState().sheet?.sourceId === sourceId) {
       editorStore.failMatte(messageOf(error))

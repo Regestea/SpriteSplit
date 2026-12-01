@@ -2,8 +2,11 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { cx } from '@renderer/lib/cx'
 import { extensionOf, formatBytes, formatPercent, formatZoom } from '@renderer/lib/format'
 import { editorStore, useEditorSelector } from '@renderer/state/editorStore'
+import { detectNow } from '@renderer/state/detection'
 import { Icon } from '../Icon'
 import { BackgroundPanel } from '../editor/BackgroundPanel'
+import { DetectionPanel } from '../editor/DetectionPanel'
+import { SpriteList } from '../editor/SpriteList'
 import { CanvasStage } from '../canvas/CanvasStage'
 import { SourceThumb } from '../editor/SourceThumb'
 import { IconButton } from '../ui/Button'
@@ -47,6 +50,8 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
   const status = useEditorSelector((state) => state.status)
   const loadingLabel = useEditorSelector((state) => state.loadingLabel)
   const sprites = useEditorSelector((state) => state.sprites)
+  const selectedIndex = useEditorSelector((state) => state.selectedIndex)
+  const detecting = useEditorSelector((state) => state.detecting)
   const background = useEditorSelector((state) => state.background)
   const backgroundStats = useEditorSelector((state) => state.backgroundStats)
   const mattePending = useEditorSelector((state) => state.mattePending)
@@ -122,17 +127,7 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
 
             <BackgroundPanel />
 
-            <PanelSection title="Slicing" icon="scan">
-              <div className="panel-callout">
-                <span className="panel-callout-icon">
-                  <Icon name="scan" size={15} />
-                </span>
-                <div className="panel-callout-copy">
-                  <strong>Detection not configured</strong>
-                  <p>Auto-detect sprites or slice by grid to build the sprite list.</p>
-                </div>
-              </div>
-            </PanelSection>
+            <DetectionPanel />
           </div>
         </aside>
 
@@ -240,21 +235,29 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
           <header className="sprite-panel-head">
             <div>
               <span className="panel-eyebrow">Sprites</span>
-              <span className="panel-meta">{sprites.length} detected</span>
+              <span className="panel-meta">
+                {sprites.length === 1 ? '1 total' : `${sprites.length} total`}
+              </span>
             </div>
             <div className="sprite-panel-actions">
-              <IconButton icon="select-all" label="Select all" size="sm" disabled />
-              <IconButton icon="sort" label="Sort row-major" size="sm" disabled />
+              <IconButton
+                icon="scan"
+                label="Detect sprites"
+                size="sm"
+                disabled={detecting}
+                onClick={detectNow}
+              />
+              <IconButton
+                icon="close"
+                label="Clear selection"
+                size="sm"
+                disabled={selectedIndex === null}
+                onClick={() => editorStore.selectSprite(null)}
+              />
             </div>
           </header>
 
-          <div className="sprite-list-empty">
-            <span className="sprite-list-empty-icon">
-              <Icon name="layers" size={22} />
-            </span>
-            <h3>No sprites yet</h3>
-            <p>Detected sprites will appear here in row-major order, ready to review and export.</p>
-          </div>
+          <SpriteList />
         </aside>
       </div>
 

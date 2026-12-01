@@ -1,4 +1,5 @@
 import { cancelBackgroundWork } from './background'
+import { cancelDetection, scheduleDetection } from './detection'
 import { getImagingClient } from '../imaging/workerClient'
 import { editorStore } from './editorStore'
 
@@ -17,6 +18,7 @@ let requestToken = 0
 
 export async function loadSheet(input: SheetInput): Promise<LoadOutcome> {
   cancelBackgroundWork()
+  cancelDetection()
   const token = ++requestToken
   const sizeBytes = input.bytes.byteLength
   editorStore.beginLoad(`Decoding ${input.name}…`)
@@ -43,6 +45,8 @@ export async function loadSheet(input: SheetInput): Promise<LoadOutcome> {
       result.background,
       result.stats
     )
+
+    scheduleDetection(20)
 
     return { status: 'loaded' }
   } catch (error) {

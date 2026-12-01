@@ -1,6 +1,7 @@
-import type { BackgroundSettings } from '@shared/types'
+import type { AutoSliceSettings, BackgroundSettings, Rect } from '@shared/types'
 import type { SourceAnalysis } from './core/analysis'
 import type { BackgroundStats } from './core/background'
+import type { DetectionStats } from './core/detection'
 
 export interface LoadResult {
   sourceId: number
@@ -20,6 +21,11 @@ export interface ProcessResult {
 
 export interface SampleResult {
   color: string
+}
+
+export interface DetectResult {
+  sprites: Rect[]
+  stats: DetectionStats
 }
 
 export interface WorkerLoadRequest {
@@ -43,7 +49,19 @@ export interface WorkerSampleRequest {
   y: number
 }
 
-export type WorkerRequest = WorkerLoadRequest | WorkerProcessRequest | WorkerSampleRequest
+export interface WorkerDetectRequest {
+  type: 'detect'
+  jobId: number
+  sourceId: number
+  background: BackgroundSettings
+  auto: AutoSliceSettings
+}
+
+export type WorkerRequest =
+  | WorkerLoadRequest
+  | WorkerProcessRequest
+  | WorkerSampleRequest
+  | WorkerDetectRequest
 
 export interface WorkerResultMessage {
   type: 'result'
