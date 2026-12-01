@@ -5,9 +5,10 @@ import { Button, IconButton } from '../ui/Button'
 interface TitleBarProps {
   fileName: string | null
   dirty: boolean
-  hasSource: boolean
   canUndo: boolean
   canRedo: boolean
+  canSaveProject: boolean
+  canExport: boolean
   onOpen: () => void
   onSave: () => void
   onExport: () => void
@@ -18,9 +19,10 @@ interface TitleBarProps {
 export function TitleBar({
   fileName,
   dirty,
-  hasSource,
   canUndo,
   canRedo,
+  canSaveProject,
+  canExport,
   onOpen,
   onSave,
   onExport,
@@ -71,14 +73,14 @@ export function TitleBar({
           label="Save project"
           shortcut="Ctrl S"
           size="sm"
-          disabled={!hasSource}
+          disabled={!canSaveProject}
           onClick={onSave}
         />
         <Button
           size="sm"
           variant="primary"
           icon="download"
-          disabled={!hasSource}
+          disabled={!canExport}
           onClick={onExport}
         >
           Export

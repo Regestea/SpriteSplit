@@ -1,7 +1,11 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { cx } from '@renderer/lib/cx'
+import { extensionOf, formatBytes, formatPercent, formatZoom } from '@renderer/lib/format'
+import { editorStore, useEditorSelector } from '@renderer/state/editorStore'
 import { Icon } from '../Icon'
-import { LogoMark } from '../Logo'
-import { Button, IconButton } from '../ui/Button'
+import { CanvasStage } from '../canvas/CanvasStage'
+import { SourceThumb } from '../editor/SourceThumb'
+import { IconButton } from '../ui/Button'
 import { PanelSection } from '../ui/PanelSection'
 import { Splitter } from '../ui/Splitter'
 import { StatusBar } from './StatusBar'
@@ -17,14 +21,45 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+function InfoRow({
+  label,
+  children,
+  mono = false
+}: {
+  label: string
+  children: ReactNode
+  mono?: boolean
+}) {
+  return (
+    <div className="info-row">
+      <dt>{label}</dt>
+      <dd className={cx(mono && 'is-mono')}>{children}</dd>
+    </div>
+  )
+}
+
 export function Workspace({ onOpen }: { onOpen: () => void }) {
+  const sheet = useEditorSelector((state) => state.sheet)
+  const view = useEditorSelector((state) => state.view)
+  const cursor = useEditorSelector((state) => state.cursor)
+  const tool = useEditorSelector((state) => state.tool)
+  const status = useEditorSelector((state) => state.status)
+  const loadingLabel = useEditorSelector((state) => state.loadingLabel)
+  const sprites = useEditorSelector((state) => state.sprites)
+
   const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT)
   const [rightWidth, setRightWidth] = useState(DEFAULT_RIGHT)
+
+  if (!sheet) return null
 
   const layoutStyle = {
     '--panel-left-width': `${leftWidth}px`,
     '--panel-right-width': `${rightWidth}px`
   } as CSSProperties
+
+  const loading = status === 'loading'
+  const format = extensionOf(sheet.name)
+  const colors = sheet.analysis.uniqueColors
 
   return (
     <div className="workspace">
@@ -33,31 +68,81 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
           <div className="panel-scroll">
             <div className="panel-heading">
               <span className="panel-eyebrow">Source</span>
-              <span className="panel-meta">No image</span>
+              <span className="panel-meta">{format || 'Image'}</span>
             </div>
 
-            <div className="source-card is-empty">
+            <div className="source-card" title={sheet.path ?? sheet.name}>
               <span className="source-thumb">
-                <Icon name="image" size={18} />
+                <SourceThumb sheet={sheet} />
               </span>
               <span className="source-copy">
-                <strong>No sprite sheet</strong>
-                <span>Open a PNG, JPG, WebP or BMP</span>
+                <strong>{sheet.name}</strong>
+                <span>
+                  {sheet.width} × {sheet.height} · {formatBytes(sheet.sizeBytes)}
+                </span>
               </span>
-              <IconButton icon="open" label="Open sprite sheet" size="sm" onClick={onOpen} />
+              <IconButton icon="open" label="Replace sprite sheet" size="sm" onClick={onOpen} />
             </div>
 
+            <PanelSection title="Sheet info" icon="image" badge={format || undefined}>
+              <dl className="info-list">
+                <InfoRow label="Dimensions" mono>
+                  {sheet.width} × {sheet.height} px
+                </InfoRow>
+                <InfoRow label="File size" mono>
+                  {formatBytes(sheet.sizeBytes)}
+                </InfoRow>
+                <InfoRow label="Colors" mono>
+                  {colors >= 4096 ? '4096+' : `~${colors}`}
+                </InfoRow>
+                <InfoRow label="Transparency" mono>
+                  {formatPercent(sheet.analysis.transparentRatio)}
+                </InfoRow>
+                <InfoRow label="Background">
+                  {sheet.analysis.alphaMode ? (
+                    <span className="info-text">Transparent</span>
+                  ) : (
+                    <span className="info-color">
+                      <span
+                        className="color-swatch"
+                        style={{ background: sheet.analysis.color }}
+                      />
+                      <span className="is-mono">{sheet.analysis.color.toUpperCase()}</span>
+                    </span>
+                  )}
+                </InfoRow>
+                <InfoRow label="Edge style">
+                  {sheet.analysis.suggestedEdge === 'hard' ? 'Hard / pixel' : 'Soft / HD'}
+                </InfoRow>
+              </dl>
+            </PanelSection>
+
             <PanelSection title="Background" icon="wand">
-              <p className="panel-placeholder">
-                Remove a flat background and clean up the edges. Controls unlock when a sheet is
-                open.
-              </p>
+              <div className="panel-callout">
+                <span className="panel-callout-icon">
+                  <Icon name="wand" size={15} />
+                </span>
+                <div className="panel-callout-copy">
+                  <strong>
+                    {sheet.analysis.alphaMode
+                      ? 'Alpha channel detected'
+                      : `Flat background ${sheet.analysis.color.toUpperCase()}`}
+                  </strong>
+                  <p>Cleanup controls and live transparency preview will appear here.</p>
+                </div>
+              </div>
             </PanelSection>
 
             <PanelSection title="Slicing" icon="scan">
-              <p className="panel-placeholder">
-                Auto-detect sprites, slice by grid or draw rectangles yourself.
-              </p>
+              <div className="panel-callout">
+                <span className="panel-callout-icon">
+                  <Icon name="scan" size={15} />
+                </span>
+                <div className="panel-callout-copy">
+                  <strong>Detection not configured</strong>
+                  <p>Auto-detect sprites or slice by grid to build the sprite list.</p>
+                </div>
+              </div>
             </PanelSection>
           </div>
         </aside>
@@ -71,43 +156,61 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
         <main className="canvas-region">
           <div className="canvas-toolbar">
             <div className="tool-group">
-              <IconButton icon="cursor" label="Select" size="sm" active />
-              <IconButton icon="hand" label="Pan" size="sm" />
-              <IconButton icon="plus" label="Add sprite" size="sm" />
+              <IconButton
+                icon="cursor"
+                label="Select tool"
+                size="sm"
+                active={tool === 'select'}
+                onClick={() => editorStore.setTool('select')}
+              />
+              <IconButton
+                icon="hand"
+                label="Pan tool"
+                size="sm"
+                active={tool === 'pan'}
+                onClick={() => editorStore.setTool('pan')}
+              />
             </div>
             <span className="toolbar-divider" />
             <div className="tool-group">
-              <IconButton icon="zoom-out" label="Zoom out" size="sm" />
-              <IconButton icon="zoom-in" label="Zoom in" size="sm" />
-              <IconButton icon="fit" label="Fit to view" size="sm" />
+              <IconButton
+                icon="zoom-out"
+                label="Zoom out"
+                size="sm"
+                onClick={() => editorStore.zoomBy(1 / 1.4)}
+              />
+              <IconButton
+                icon="zoom-in"
+                label="Zoom in"
+                size="sm"
+                onClick={() => editorStore.zoomBy(1.4)}
+              />
+              <IconButton
+                icon="fit"
+                label="Fit to view"
+                shortcut="0"
+                size="sm"
+                onClick={() => editorStore.fitView()}
+              />
+              <button
+                type="button"
+                className="toolbar-zoom"
+                title="Zoom to 100%"
+                onClick={() => editorStore.actualSize()}
+              >
+                {formatZoom(view.zoom)}
+              </button>
             </div>
             <span className="toolbar-spacer" />
             <div className="canvas-toolbar-note">
-              <Icon name="sparkles" size={13} />
-              Auto-detect sprites from the alpha mask
+              <Icon name={sheet.analysis.alphaMode ? 'circle-check' : 'wand'} size={13} />
+              {sheet.analysis.alphaMode
+                ? 'Transparent background detected'
+                : `Detected background ${sheet.analysis.color.toUpperCase()}`}
             </div>
           </div>
 
-          <div className="canvas-stage checkerboard">
-            <div className="canvas-empty">
-              <div className="canvas-empty-mark">
-                <LogoMark size={46} />
-              </div>
-              <h2>Your canvas is waiting</h2>
-              <p>Open a sprite sheet to remove its background and split it into sprites.</p>
-              <Button variant="primary" icon="open" onClick={onOpen}>
-                Open sprite sheet
-              </Button>
-            </div>
-
-            <div className="canvas-zoom-controls" aria-label="Zoom controls">
-              <IconButton icon="zoom-out" label="Zoom out" size="sm" />
-              <span className="canvas-zoom-value">100%</span>
-              <IconButton icon="zoom-in" label="Zoom in" size="sm" />
-              <span className="toolbar-divider" />
-              <IconButton icon="fit" label="Fit to view" size="sm" />
-            </div>
-          </div>
+          <CanvasStage />
         </main>
 
         <Splitter
@@ -120,7 +223,7 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
           <header className="sprite-panel-head">
             <div>
               <span className="panel-eyebrow">Sprites</span>
-              <span className="panel-meta">0 detected</span>
+              <span className="panel-meta">{sprites.length} detected</span>
             </div>
             <div className="sprite-panel-actions">
               <IconButton icon="select-all" label="Select all" size="sm" disabled />
@@ -133,12 +236,21 @@ export function Workspace({ onOpen }: { onOpen: () => void }) {
               <Icon name="layers" size={22} />
             </span>
             <h3>No sprites yet</h3>
-            <p>Detected sprites will appear here with their sizes and order.</p>
+            <p>Detected sprites will appear here in row-major order, ready to review and export.</p>
           </div>
         </aside>
       </div>
 
-      <StatusBar spriteCount={0} sourceWidth={undefined} />
+      <StatusBar
+        spriteCount={sprites.length}
+        sourceWidth={sheet.width}
+        sourceHeight={sheet.height}
+        zoom={view.zoom}
+        cursor={cursor}
+        busy={loading}
+        busyLabel={loadingLabel ?? undefined}
+        message="Sheet loaded"
+      />
     </div>
   )
 }
